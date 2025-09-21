@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>История новостей — фильтры</title>
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #ffffff);
+      --text: var(--tg-theme-text-color, #222222);
+      --hint: var(--tg-theme-hint-color, #6b7280);
+      --link: var(--tg-theme-link-color, #0ea5e9);
+      --button: var(--tg-theme-button-color, #0ea5e9);
+      --button-text: var(--tg-theme-button-text-color, #ffffff);
+      --secondary-bg: var(--tg-theme-secondary-bg-color, #f3f4f6);
+      --section: rgba(0,0,0,0.06);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom) 12px;
+      font: 16px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, "Noto Sans", "Helvetica Neue", Arial;
+      background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+    }
+
+    .container { max-width: 720px; margin: 0 auto; }
+    .title { font-size: 20px; font-weight: 700; margin: 8px 0 12px; }
+    .section { background: var(--secondary-bg); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+    .section h2 { margin: 0 0 10px; font-size: 16px; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      border: 1px solid var(--section);
+      background: #fff0; color: var(--text);
+      padding: 8px 12px; border-radius: 999px; cursor: pointer; user-select: none;
+      transition: transform .02s ease-in-out;
+    }
+    .chip:active { transform: scale(0.98); }
+    .chip.active { background: var(--button); color: var(--button-text); border-color: var(--button); }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { display: block; font-size: 13px; color: var(--hint); margin-bottom: 6px; }
+    input[type="date"], input[type="text"], select {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--section);
+      border-radius: 10px;
+      outline: none;
+    }
+
+    .category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .cat { display: flex; align-items: center; gap: 8px; background: #fff0; border: 1px solid var(--section); border-radius: 12px; padding: 10px; cursor: pointer; }
+    .cat input { width: 18px; height: 18px; }
+    .cat span { flex: 1; }
+
+    .muted { color: var(--hint); font-size: 13px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .spacer { height: 72px; } /* пространство под MainButton */
+
+    .link { color: var(--link); text-decoration: none; }
+
+    .toolbar { display: flex; gap: 8px; }
+    .btn {
+      appearance: none; border: 1px solid var(--section); background: var(--secondary-bg); color: var(--text);
+      padding: 10px 14px; border-radius: 12px; cursor: pointer;
+    }
+    .btn.primary { background: var(--button); color: var(--button-text); border-color: var(--button); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="title">История — фильтры</div>
+
+    <div class="section" id="categories">
+      <h2>Категории</h2>
+      <div class="category-list" id="catList">
+        <!-- Заполнится из JS. Примерный набор: -->
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="selectAll">Выбрать все</button>
+        <button class="btn" id="selectNone">Сбросить</button>
+      </div>
+    </div>
+
+    <div class="section" id="period">
+      <h2>Период</h2>
+      <div class="chips" id="presets">
+        <div class="chip" data-pres="today">Сегодня</div>
+        <div class="chip" data-pres="yesterday">Вчера</div>
+        <div class="chip" data-pres="7d">7 дней</div>
+        <div class="chip" data-pres="30d">30 дней</div>
+        <div class="chip" data-pres="quarter">Квартал</div>
+        <div class="chip" data-pres="custom">Произвольный</div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <div>
+          <label for="from">С даты</label>
+          <input id="from" type="date" />
+        </div>
+        <div>
+          <label for="to">По дату</label>
+          <input id="to" type="date" />
+        </div>
+      </div>
+      <div class="muted" id="rangeHint" style="margin-top:6px"></div>
+    </div>
+
+    <div class="section">
+      <h2>Поиск по тексту (необязательно)</h2>
+      <input id="q" type="text" placeholder="Например: инвойс 123 или подрядчик Авеста" />
+      <div class="muted" style="margin-top:6px">Поиск применяется вместе с выбранными категориями и периодом</div>
+    </div>
+
+    <div class="row" style="justify-content:space-between; margin: 10px 0 0 0">
+      <div class="muted" id="summary">Ничего не выбрано</div>
+      <div class="toolbar">
+        <button class="btn" id="savePreset">Сохранить пресет</button>
+        <button class="btn" id="resetAll">Сбросить всё</button>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+  </div>
+
+  <script>
+    // ====== ВСПОМОГАТЕЛЬНОЕ ======
+    const tg = window.Telegram?.WebApp; // объект SDK, если открыто внутри Telegram
+    const isInTelegram = !!tg;
+
+    // Мини-хранилище (внутри WebView сохраняется) — используем для пресетов и восстановления формы
+    const store = {
+      get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+      set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+    };
+
+    // Формат YYYY-MM-DD
+    const fmt = (d) => d.toISOString().slice(0,10);
+    const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
+    const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+
+    function computePreset(preset) {
+      const t = today();
+      let from = t, to = t, label = preset;
+      switch (preset) {
+        case 'today': from = t; to = t; label = 'Сегодня'; break;
+        case 'yesterday': from = addDays(t,-1); to = addDays(t,-1); label = 'Вчера'; break;
+        case '7d': from = addDays(t,-6); to = t; label = '7 дней'; break;
+        case '30d': from = addDays(t,-29); to = t; label = '30 дней'; break;
+        case 'quarter': from = addDays(t,-89); to = t; label = 'Квартал'; break;
+        case 'custom': default: from = addDays(t,-6); to = t; label = 'Произвольный'; break;
+      }
+      return { from: fmt(from), to: fmt(to), preset, label };
+    }
+
+    function setThemeColors() {
+      // Telegram сам прокидывает CSS-переменные, но этот вызов подстрахует пользовательские браузеры
+      document.body.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--bg');
+      document.body.style.color = getComputedStyle(document.documentElement).getPropertyValue('--text');
+    }
+
+    // ====== UI-ссылки на DOM ======
+    const els = {
+      catList: document.getElementById('catList'),
+      selectAll: document.getElementById('selectAll'),
+      selectNone: document.getElementById('selectNone'),
+      chips: Array.from(document.querySelectorAll('#presets .chip')),
+      from: document.getElementById('from'),
+      to: document.getElementById('to'),
+      q: document.getElementById('q'),
+      summary: document.getElementById('summary'),
+      rangeHint: document.getElementById('rangeHint'),
+      savePreset: document.getElementById('savePreset'),
+      resetAll: document.getElementById('resetAll'),
+    };
+
+    // ====== Категории (примерный набор — подмените на свои) ======
+    const defaultCategories = [
+      { id: 'news', name: 'Новости' },
+      { id: 'payments', name: 'Платежи' },
+      { id: 'invoices', name: 'Инвойсы' },
+      { id: 'system', name: 'Системные' },
+      { id: 'errors', name: 'Ошибки' },
+      { id: 'contracts', name: 'Договоры' },
+    ];
+
+    const state = {
+      categories: new Set(store.get('history.categories', defaultCategories.map(c=>c.id))),
+      period: store.get('history.period', computePreset('7d')),
+      q: store.get('history.q', ''),
+    };
+
+    function renderCategories() {
+      els.catList.innerHTML = '';
+      defaultCategories.forEach(c => {
+        const item = document.createElement('label');
+        item.className = 'cat';
+        item.innerHTML = `<input type="checkbox" ${state.categories.has(c.id)?'checked':''} data-id="${c.id}"><span>${c.name}</span>`;
+        item.querySelector('input').addEventListener('change', (e)=>{
+          const id = e.target.getAttribute('data-id');
+          if (e.target.checked) state.categories.add(id); else state.categories.delete(id);
+          persist();
+          updateSummary();
+          maybeToggleMainButton();
+          haptic('selection');
+        });
+        els.catList.appendChild(item);
+      });
+    }
+
+    function activatePresetChip(preset) {
+      els.chips.forEach(ch => ch.classList.toggle('active', ch.dataset.pres === preset));
+    }
+
+    function setPeriod(preset) {
+      state.period = computePreset(preset);
+      els.from.value = state.period.from;
+      els.to.value = state.period.to;
+      activatePresetChip(state.period.preset);
+      updateRangeHint();
+      persist();
+      updateSummary();
+      maybeToggleMainButton();
+      haptic('light');
+    }
+
+    function updateRangeHint() {
+      const from = els.from.value; const to = els.to.value;
+      if (from && to) {
+        const days = (new Date(to) - new Date(from)) / 86400000 + 1;
+        if (days < 0) {
+          els.rangeHint.textContent = 'Диапазон некорректен: дата начала позже даты окончания';
+        } else {
+          els.rangeHint.textContent = `Выбрано дней: ${days}`;
+        }
+      } else {
+        els.rangeHint.textContent = '';
+      }
+    }
+
+    function updateSummary() {
+      const cats = defaultCategories.filter(c => state.categories.has(c.id)).map(c=>c.name);
+      const from = els.from.value || state.period.from;
+      const to = els.to.value || state.period.to;
+      const pres = state.period.preset;
+      const parts = [];
+      if (cats.length) parts.push(cats.join(', ')); else parts.push('Категории: нет');
+      if (from && to) parts.push(`Период: ${from} — ${to}${pres!=='custom' ? ` (${state.period.label})` : ''}`);
+      if (els.q.value) parts.push(`Поиск: “${els.q.value}”`);
+      els.summary.textContent = parts.join(' · ');
+    }
+
+    function persist() {
+      store.set('history.categories', Array.from(state.categories));
+      store.set('history.period', state.period);
+      store.set('history.q', els.q.value);
+    }
+
+    function haptic(kind='light') {
+      try { tg?.HapticFeedback?.impactOccurred(kind); } catch {}
+    }
+
+    function maybeToggleMainButton() {
+      const valid = Array.from(state.categories).length > 0 && (!!els.from.value && !!els.to.value) && (new Date(els.to.value) >= new Date(els.from.value));
+      if (!isInTelegram) return; // За MainButton отвечает только Telegram
+      if (valid) {
+        tg.MainButton.setText('Показать результаты');
+        tg.MainButton.show();
+      } else {
+        tg.MainButton.hide();
+      }
+    }
+
+    function collectPayload() {
+      const payload = {
+        categories: Array.from(state.categories),
+        period: {
+          from: els.from.value,
+          to: els.to.value,
+          preset: state.period.preset,
+        },
+        q: els.q.value.trim(),
+        tzOffsetMinutes: new Date().getTimezoneOffset() * -1,
+        // Можно добавить любые ваши поля (например, организация/проект)
+      };
+      return payload;
+    }
+
+    function initTelegram() {
+      if (!isInTelegram) return;
+      tg.ready();
+      tg.expand(); // используем максимальную высоту
+      tg.MainButton.setParams({ text: 'Показать результаты' });
+      tg.BackButton.show();
+
+      tg.onEvent('backButtonClicked', ()=>{
+        tg.close();
+      });
+
+      tg.onEvent('themeChanged', setThemeColors);
+
+      tg.MainButton.onClick(()=>{
+        const payload = collectPayload();
+        if (!payload.period.from || !payload.period.to || (new Date(payload.period.to) < new Date(payload.period.from))) {
+          tg.showAlert('Проверьте даты: начало не может быть позже окончания');
+          return;
+        }
+        haptic('medium');
+        tg.sendData(JSON.stringify(payload)); // данные прилетят боту как web_app_data
+        tg.close();
+      });
+    }
+
+    function initOutsideTelegramBanner() {
+      if (isInTelegram) return;
+      // Режим предпросмотра в обычном браузере
+      const banner = document.createElement('div');
+      banner.className = 'section';
+      banner.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div class="muted">Предпросмотр Mini App вне Telegram. Нажмите «Показать результаты» ниже.</div>
+          <button class="btn primary" id="mockSubmit">Показать результаты</button>
+        </div>
+      `;
+      document.querySelector('.container').prepend(banner);
+      document.getElementById('mockSubmit').addEventListener('click', ()=>{
+        const payload = collectPayload();
+        alert('Отправились бы данные в бота:\n\n' + JSON.stringify(payload, null, 2));
+      });
+    }
+
+    // ====== Привязка событий ======
+    function bindEvents() {
+      els.chips.forEach(ch => ch.addEventListener('click', ()=>{
+        setPeriod(ch.dataset.pres);
+      }));
+
+      els.from.addEventListener('change', ()=>{
+        state.period.preset = 'custom';
+        activatePresetChip('custom');
+        updateRangeHint();
+        persist();
+        updateSummary();
+        maybeToggleMainButton();
+      });
+      els.to.addEventListener('change', ()=>{
+        state.period.preset = 'custom';
+        activatePresetChip('custom');
+        updateRangeHint();
+        persist();
+        updateSummary();
+        maybeToggleMainButton();
+      });
+
+      els.q.addEventListener('input', ()=>{
+        persist();
+        updateSummary();
+      });
+
+      els.selectAll.addEventListener('click', ()=>{
+        defaultCategories.forEach(c => state.categories.add(c.id));
+        renderCategories();
+        persist(); updateSummary(); maybeToggleMainButton();
+      });
+      els.selectNone.addEventListener('click', ()=>{
+        state.categories.clear();
+        renderCategories();
+        persist(); updateSummary(); maybeToggleMainButton();
+      });
+
+      document.getElementById('resetAll').addEventListener('click', ()=>{
+        state.categories = new Set(defaultCategories.map(c=>c.id));
+        state.period = computePreset('7d');
+        els.q.value = '';
+        renderCategories();
+        setPeriod(state.period.preset);
+        persist(); updateSummary(); maybeToggleMainButton();
+        haptic('light');
+      });
+
+      document.getElementById('savePreset').addEventListener('click', ()=>{
+        const presets = store.get('history.savedPresets', []);
+        const name = prompt('Имя пресета (например, «Финансы — квартал»):');
+        if (!name) return;
+        const payload = collectPayload();
+        presets.push({ name, payload, savedAt: Date.now() });
+        store.set('history.savedPresets', presets);
+        haptic('light');
+        if (isInTelegram) tg.showPopup({ title: 'Сохранено', message: `Пресет «${name}» сохранён на этом устройстве.` });
+      });
+    }
+
+    // ====== Инициализация ======
+    (function init(){
+      setThemeColors();
+      renderCategories();
+      // Период
+      els.from.value = state.period.from; els.to.value = state.period.to; activatePresetChip(state.period.preset);
+      updateRangeHint();
+      // Поиск
+      els.q.value = state.q;
+      updateSummary();
+      bindEvents();
+      initTelegram();
+      initOutsideTelegramBanner();
+      maybeToggleMainButton();
+    })();
+  </script>
+
+  <!--
+    =============================
+    КАК ЗАПУСТИТЬ ИЗ БОТА
+    =============================
+
+    Пример инлайн-кнопки (Bot API sendMessage):
+
+    reply_markup = {
+      "inline_keyboard": [[
+        { "text": "Открыть фильтры", "web_app": { "url": "https://your-domain.example/history/index.html" } }
+      ]]
+    }
+
+    Внутри бота после закрытия Mini App вы получите:
+      - update.message.web_app_data.data (строка JSON из tg.sendData)
+    Пример payload:
+      {
+        "categories": ["invoices", "payments"],
+        "period": { "from": "2025-09-01", "to": "2025-09-17", "preset": "7d" },
+        "q": "инвойс 123",
+        "tzOffsetMinutes": 180
+      }
+
+    На стороне бота примените фильтры и верните выдачу пользователю.
+  -->
+</body>
+</html>
